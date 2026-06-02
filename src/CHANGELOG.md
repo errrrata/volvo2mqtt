@@ -2,11 +2,11 @@
 
 ### ✨ Features:
 
-- Add remote engine start/stop (implements upstream [#289](https://github.com/Dielee/volvo2mqtt/issues/289)). Two new entities appear for cars with a combustion engine (ICE / PHEV / mild-hybrid):
+- Add remote engine start/stop (implements upstream [#289](https://github.com/Dielee/volvo2mqtt/issues/289)). Two new entities are created **only for cars whose `commands` endpoint advertises `ENGINE_START`**:
   - **Engine** switch — starts the engine for the configured runtime (`engine-start`), or stops it (`engine-stop`)
   - **Engine Runtime** number (1–15 minutes, default 15) — the `runtimeMinutes` sent with `engine-start`, per Volvo's API limit
 
-  The engine stops automatically when the runtime elapses, and the switch reflects that. BEVs don't get these entities.
+  The engine stops automatically when the runtime elapses, and the switch reflects that.
 
 ### ⚠️ Breaking:
 

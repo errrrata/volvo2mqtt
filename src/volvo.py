@@ -15,7 +15,7 @@ from const import charging_system_states, charging_connection_states, door_state
     OAUTH_AUTH_URL, OAUTH_TOKEN_URL, VEHICLES_URL, VEHICLE_DETAILS_URL, RECHARGE_STATE_URL, CLIMATE_START_URL, \
     WINDOWS_STATE_URL, LOCK_STATE_URL, TYRE_STATE_URL, supported_entities, FUEL_BATTERY_STATE_URL, \
     STATISTICS_URL, ENGINE_DIAGNOSTICS_URL, VEHICLE_DIAGNOSTICS_URL, API_BACKEND_STATUS, WARNINGS_URL, engine_states, \
-    otp_max_loops
+    COMMANDS_URL, otp_max_loops
 
 session = requests.Session()
 session.headers = {
@@ -28,6 +28,7 @@ token_expires_at: datetime
 refresh_token = None
 vins = []
 supported_endpoints = {}
+supported_commands = {}
 cached_requests = {}
 vcc_api_keys = []
 backend_status = ""
@@ -388,18 +389,29 @@ def get_vehicle_details(vin):
     return device
 
 
+def get_supported_commands(vin):
+    # The commands endpoint lists every command the car actually supports (e.g. ENGINE_START, LOCK, CLIMATIZATION_START)
+    commands = api_call(COMMANDS_URL, "GET", vin, "available_commands")
+    if commands is None:
+        logging.warning("Could not fetch supported commands for vehicle, command-based entities will be hidden.")
+        return []
+    logging.debug("Supported commands: " + str(commands))
+    return commands
+
+
 def check_supported_endpoints():
-    global supported_endpoints
+    global supported_endpoints, supported_commands
     for vin in vins:
         supported_endpoints[vin] = []
+        supported_commands[vin] = get_supported_commands(vin)
         for entity in supported_entities:
             if entity["id"] == "battery_charge_level" and entity["url"] == FUEL_BATTERY_STATE_URL \
                     and any("battery_charge_level" in d["id"] for d in supported_endpoints[vin]):
                 # If battery charge level could be found in recharge-api, skip the second battery charge sensor
                 continue
 
-            if entity.get("requires_engine") and not any(e["id"] == "engine_state" for e in supported_endpoints[vin]):
-                # Remote engine start/stop only makes sense for cars with a combustion engine (ICE/PHEV/mild-hybrid)
+            if entity.get("requires_command") and entity["requires_command"] not in supported_commands[vin]:
+                # Only expose entities whose underlying command the car actually supports (per the commands endpoint)
                 logging.info("Failed, " + entity["name"] + " is unfortunately not supported by your vehicle.")
                 continue
 
@@ -652,7 +664,9 @@ def parse_api_data(data, sensor_id=None):
         if sensor_id != "api_backend_status":
             data = data["data"]
 
-        if sensor_id == "lock_status":
+        if sensor_id == "available_commands":
+            return [c["command"] for c in data if isinstance(c, dict) and "command" in c]
+        elif sensor_id == "lock_status":
             return data["centralLock"]["value"] if util.keys_exists(data, "centralLock") else None
         elif sensor_id == "battery_capacity":
             return data["batteryCapacityKWH"] if util.keys_exists(data, "batteryCapacityKWH") else None
