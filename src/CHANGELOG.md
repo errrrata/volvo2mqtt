@@ -1,3 +1,9 @@
+## v1.13.6
+
+### 🔧 Maintenance:
+
+- Fork continuation of the discontinued upstream project, now maintained at [errrrata/volvo2mqtt](https://github.com/errrrata/volvo2mqtt)
+
 ## v1.13.5
 
 ### 🐛 Bug Fixes:
