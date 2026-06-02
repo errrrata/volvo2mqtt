@@ -1,3 +1,17 @@
+## v1.14.0
+
+### ✨ Features:
+
+- Add remote engine start/stop (implements upstream [#289](https://github.com/Dielee/volvo2mqtt/issues/289)). Two new entities appear for cars with a combustion engine (ICE / PHEV / mild-hybrid):
+  - **Engine** switch — starts the engine for the configured runtime (`engine-start`), or stops it (`engine-stop`)
+  - **Engine Runtime** number (1–15 minutes, default 15) — the `runtimeMinutes` sent with `engine-start`, per Volvo's API limit
+
+  The engine stops automatically when the runtime elapses, and the switch reflects that. BEVs don't get these entities.
+
+### ⚠️ Breaking:
+
+- Adds the `conve:engine_start_stop` OAuth scope. **Existing users must re-authenticate** so the new token includes engine permissions: delete the `.token` file (HA add-on: `/addons/volvo2mqtt/token/.token`) and complete the OTP flow again. Without this, engine commands return `403`.
+
 ## v1.13.6
 
 ### 🔧 Maintenance:

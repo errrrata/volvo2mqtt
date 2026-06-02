@@ -12,11 +12,14 @@ from datetime import datetime
 from babel.dates import format_datetime
 from config import settings
 from const import CLIMATE_START_URL, CLIMATE_STOP_URL, CAR_LOCK_URL, \
-    CAR_UNLOCK_URL, availability_topic, icon_states, old_entity_ids, otp_mqtt_topic
+    CAR_UNLOCK_URL, ENGINE_START_URL, ENGINE_STOP_URL, availability_topic, icon_states, old_entity_ids, otp_mqtt_topic
 
 mqtt_client: mqtt.Client
 subscribed_topics = []
 assumed_climate_state = {}
+assumed_engine_command_state = {}
+assumed_engine_runtime = {}
+engine_command_timer = {}
 last_data_update = None
 climate_timer = {}
 engine_status = {}
@@ -186,6 +189,26 @@ def on_message(client, userdata, msg):
             stop_climate(vin)
             return None
         return None
+    elif "engine_command" in msg.topic:
+        if payload == "ON":
+            start_engine(vin)
+            return None
+        elif payload == "OFF":
+            stop_engine(vin)
+            return None
+        return None
+    elif "engine_runtime" in msg.topic:
+        try:
+            runtime = int(float(payload))
+        except ValueError as error:
+            logging.error(f"Unable to change engine_runtime {error} payload={payload}")
+            return None
+        if 1 <= runtime <= 15:
+            assumed_engine_runtime[vin] = runtime
+        else:
+            logging.warning(f"Engine runtime {runtime} out of range (1-15 minutes). Doing nothing!")
+        update_car_data()
+        return None
     elif "lock_status" in msg.topic:
         if payload == "LOCK":
             lock_car(vin)
@@ -311,6 +334,49 @@ def start_climate(vin):
     update_car_data()
 
 
+def start_engine(vin):
+    global assumed_engine_command_state, engine_command_timer
+    runtime = assumed_engine_runtime.get(vin, 15)
+
+    # Start the api call in another thread for HA performance
+    Thread(target=volvo.api_call,
+           kwargs={"url": ENGINE_START_URL, "method": "POST", "vin": vin,
+                   "body": {"runtimeMinutes": runtime}},
+           name="start_engine_thread").start()
+
+    # Volvo stops the engine automatically after runtimeMinutes; flip the assumed state back then
+    if vin in engine_command_timer and engine_command_timer[vin].is_alive():
+        engine_command_timer[vin].cancel()
+    engine_command_timer[vin] = Timer(runtime * 60, disable_engine, (vin,))
+    engine_command_timer[vin].start()
+
+    # Set and update switch status
+    assumed_engine_command_state[vin] = "ON"
+    update_car_data()
+
+
+def stop_engine(vin):
+    global assumed_engine_command_state, engine_command_timer
+    # Start the api call in another thread for HA performance
+    Thread(target=volvo.api_call,
+           kwargs={"url": ENGINE_STOP_URL, "method": "POST", "vin": vin},
+           name="stop_engine_thread").start()
+
+    # Cancel the auto-off timer if running
+    if vin in engine_command_timer and engine_command_timer[vin].is_alive():
+        engine_command_timer[vin].cancel()
+
+    # Set and update switch status
+    assumed_engine_command_state[vin] = "OFF"
+    update_car_data()
+
+
+def disable_engine(vin):
+    logging.info("Engine assumed off, runtime elapsed!")
+    assumed_engine_command_state[vin] = "OFF"
+    update_car_data()
+
+
 def update_loop():
     create_ha_devices()
     while True:
@@ -346,6 +412,10 @@ def update_car_data(force_update=False, overwrite={}):
 
             if entity["id"] == "climate_status":
                 state = assumed_climate_state[vin]
+            elif entity["id"] == "engine_command":
+                state = assumed_engine_command_state[vin]
+            elif entity["id"] == "engine_runtime":
+                state = assumed_engine_runtime[vin]
             elif entity["id"] == "last_data_update":
                 state = last_data_update
             elif entity["id"] == "active_schedules":

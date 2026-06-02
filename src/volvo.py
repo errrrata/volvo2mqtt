@@ -66,7 +66,7 @@ def authorize(renew_tokenfile=False):
                       "&response_type=code"
                       "&acr_values=urn:volvoid:aal:bronze:2sv"
                       "&response_mode=pi.flow"
-                      "&scope=openid email profile care_by_volvo:financial_information:invoice:read care_by_volvo:financial_information:payment_method care_by_volvo:subscription:read customer:attributes customer:attributes:write order:attributes vehicle:attributes tsp_customer_api:all conve:brake_status conve:climatization_start_stop conve:command_accessibility conve:commands conve:diagnostics_engine_status conve:diagnostics_workshop conve:doors_status conve:engine_status conve:environment conve:fuel_status conve:honk_flash conve:lock conve:lock_status conve:navigation conve:odometer_status conve:trip_statistics conve:tyre_status conve:unlock conve:vehicle_relation conve:warnings conve:windows_status energy:battery_charge_level energy:charging_connection_status energy:charging_system_status energy:electric_range energy:estimated_charging_time energy:recharge_status vehicle:attributes")
+                      "&scope=openid email profile care_by_volvo:financial_information:invoice:read care_by_volvo:financial_information:payment_method care_by_volvo:subscription:read customer:attributes customer:attributes:write order:attributes vehicle:attributes tsp_customer_api:all conve:brake_status conve:climatization_start_stop conve:command_accessibility conve:commands conve:diagnostics_engine_status conve:diagnostics_workshop conve:doors_status conve:engine_status conve:engine_start_stop conve:environment conve:fuel_status conve:honk_flash conve:lock conve:lock_status conve:navigation conve:odometer_status conve:trip_statistics conve:tyre_status conve:unlock conve:vehicle_relation conve:warnings conve:windows_status energy:battery_charge_level energy:charging_connection_status energy:charging_system_status energy:electric_range energy:estimated_charging_time energy:recharge_status vehicle:attributes")
 
         auth = auth_session.get(OAUTH_AUTH_URL + url_params)
         if auth.status_code == 200:
@@ -258,6 +258,7 @@ def get_vehicles():
         raise Exception("No vehicle found, exiting application!")
     else:
         initialize_climate(vins)
+        initialize_engine(vins)
         initialize_scheduler(vins)
         mqtt.delete_old_entities()
         logging.info("Vin: " + str(vins) + " found!")
@@ -397,6 +398,11 @@ def check_supported_endpoints():
                 # If battery charge level could be found in recharge-api, skip the second battery charge sensor
                 continue
 
+            if entity.get("requires_engine") and not any(e["id"] == "engine_state" for e in supported_endpoints[vin]):
+                # Remote engine start/stop only makes sense for cars with a combustion engine (ICE/PHEV/mild-hybrid)
+                logging.info("Failed, " + entity["name"] + " is unfortunately not supported by your vehicle.")
+                continue
+
             if entity.get('url'):
                 state = api_call(entity["url"], "GET", vin, entity["id"])
             else:
@@ -420,6 +426,12 @@ def initialize_scheduler(vins):
 def initialize_climate(vins):
     for vin in vins:
         mqtt.assumed_climate_state[vin] = "OFF"
+
+
+def initialize_engine(vins):
+    for vin in vins:
+        mqtt.assumed_engine_command_state[vin] = "OFF"
+        mqtt.assumed_engine_runtime[vin] = 15
 
 
 def disable_climate(vin):
@@ -503,7 +515,7 @@ def get_backend_status():
     return backend_status
 
 
-def api_call(url, method, vin, sensor_id=None, force_update=False, key_change=False):
+def api_call(url, method, vin, sensor_id=None, force_update=False, key_change=False, body=None):
     if datetime.now(util.TZ) >= token_expires_at:
         refresh_auth()
 
@@ -524,7 +536,7 @@ def api_call(url, method, vin, sensor_id=None, force_update=False, key_change=Fa
     elif method == "POST":
         logging.debug(f"Starting {method} call against {url}")
         try:
-            response = session.post(url.format(vin), timeout=20)
+            response = session.post(url.format(vin), json=body, timeout=20)
         except requests.exceptions.RequestException as e:
             logging.error(f"Error getting data from {url} : {e}")
             return None
@@ -556,7 +568,7 @@ def api_call(url, method, vin, sensor_id=None, force_update=False, key_change=Fa
             if "Out of call volume quota" in data["message"]:
                 logging.warning("Quota extended. Try to change VCCAPIKEY!")
                 change_vcc_api_key()
-                api_call(url, method, vin, sensor_id, force_update, True)
+                api_call(url, method, vin, sensor_id, force_update, True, body)
             else:
                 logging.error(
                     f"API Call failed to {url}. Status Code: {response.status_code}. Error: {response.text}")
