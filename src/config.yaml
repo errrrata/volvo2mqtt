@@ -3,7 +3,7 @@ description: "Volvo AAOS MQTT bridge"
 version: "1.13.5"
 slug: "volvo2mqtt"
 init: false
-url: "https://github.com/Dielee/volvo2mqtt"
+url: "https://github.com/errrrata/volvo2mqtt"
 apparmor: true
 codenotary: notary@home-assistant.io
 services:

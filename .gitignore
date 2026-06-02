@@ -1,5 +1,6 @@
 .idea
 venv
+CLAUDE.local.md
 src/settings.dev.json
 .env
 /src/volvo2mqtt.log
